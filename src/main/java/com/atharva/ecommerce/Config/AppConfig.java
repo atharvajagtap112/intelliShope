@@ -21,7 +21,11 @@ import java.util.List;
 @Configuration
 public class AppConfig {
 
+    private final OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler;
 
+    public AppConfig(OAuth2LoginSuccessHandler oAuth2LoginSuccessHandler) {
+        this.oAuth2LoginSuccessHandler = oAuth2LoginSuccessHandler;
+    }
 
 
     @Bean
@@ -50,7 +54,9 @@ public class AppConfig {
                                                 cfg.setMaxAge(3600L);
                                                 return cfg;
                                             }
-                                        }));
+                                        }))
+                                        .oauth2Login(oauth->
+                                                oauth.successHandler(oAuth2LoginSuccessHandler));
                             } catch (Exception e) {
                                 throw new RuntimeException(e);
                             }
@@ -58,7 +64,7 @@ public class AppConfig {
                 ).httpBasic(Customizer.withDefaults())
                 .formLogin(Customizer.withDefaults());
 
-     return http.build();     
+     return http.build();
     }
 
     @Bean
