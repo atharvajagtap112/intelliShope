@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -69,20 +71,17 @@ public class GeminiWebSocketHandler extends TextWebSocketHandler {
                  "\n" +
                  "### Category Mapping Rules:\n" +
                  "\n" +
-                 "- \"mens kurta\", \"kurta for men\", \"men kurta\", \"mens kurtas\", \"kurta men\", \"kurta\" (unless it's clearly for women) → \"mens_kurta\"\n" +
-                 "- \"shirt\", \"mens shirt\", \"shirt for men\" → \"shirt\"\n" +
-                 "- \"jeans\", \"mens jeans\", \"men jeans\" → \"men_jeans\"\n" +
-                 "- \"sweater\", \"mens sweaters\", \"sweaters for men\" → \"mens_sweaters\"\n" +
-                 "- \"t-shirt\", \"tshirts\", \"tshirt\", \"mens t-shirt\" → \"mens_tshirt\"\n" +
-                 "- \"jacket\", \"mens jacket\", \"jacket for men\" → \"mens_jacket\"\n" +
-                 "- \"activewear\", \"gym wear\", \"mens activewear\" → \"mens_activewear\"\n" +
-                 "- Accessories:\n" +
-                 "  - \"watch\" → \"women_watch\"\n" +
-                 "  - \"wallet\" → \"women_wallet\"\n" +
-                 "  - \"bag\" → \"women_bag\"\n" +
-                 "  - \"belt\" → \"women_belt\"\n" +
-                 "  - \"hat\" → \"women_hat\"\n" +
-                 "  - \"sunglasses\" → \"women_sunglasses\"\n" +
+                 "Use ONLY these categories - they are the only ones stocked.\n" +
+                 "If the query does not clearly match one, return \"category\": \"\".\n" +
+                 "\n" +
+                 "- \"mens_kurta\": mens kurta, kurta for men, men kurta, kurta (unless clearly for women), mens ethnic wear\n" +
+                 "- \"shirt\": shirt, mens shirt, shirt for men, formal shirt, casual shirt, office shirt\n" +
+                 "- \"men_jeans\": jeans, mens jeans, men jeans, mens denim, slim fit jeans\n" +
+                 "- \"saree\": saree, sari, silk saree, cotton saree, designer saree\n" +
+                 "- \"lengha_choli\": lehenga, lehanga, lengha, choli, lehenga choli, bridal wear, wedding wear, festive wear\n" +
+                 "- \"women_dress\": dress, womens dress, gown, frock, party dress, one piece\n" +
+                 "- \"women_jeans\": womens jeans, jeans for women, ladies jeans, womens denim\n" +
+                 "- \"top\": top, tops, womens top, blouse, womens tshirt, womens office wear, womens everyday wear\n" +
                  "\n" +
                  "### Size Mapping Rules:\n" +
                  "\n" +
@@ -135,7 +134,23 @@ public class GeminiWebSocketHandler extends TextWebSocketHandler {
 
             String url = GEMINI_URL + apiKey;
 
-            ResponseEntity<String> response = restTemplate.exchange(url, HttpMethod.POST, entity, String.class);
+            // Gemini returns transient 503 ("high demand") / 429 often enough that a
+            // single attempt makes the whole search look broken. Retry with backoff;
+            // anything else (bad key, retired model) fails fast - retrying will not help.
+            ResponseEntity<String> response = null;
+            RuntimeException lastError = null;
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                try {
+                    response = restTemplate.exchange(url, HttpMethod.POST, entity, String.class);
+                    lastError = null;
+                    break;
+                } catch (HttpServerErrorException | HttpClientErrorException.TooManyRequests e) {
+                    lastError = (RuntimeException) e;
+                    System.err.println("Gemini attempt " + attempt + " failed: " + e.getMessage());
+                    if (attempt < 3) { Thread.sleep(400L * attempt); }
+                }
+            }
+            if (lastError != null) { throw lastError; }
 
 
             String responseBody = response.getBody();
