@@ -9,7 +9,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -42,7 +41,6 @@ public class JwtValidator extends OncePerRequestFilter {
 
         if (jwt!=null){
            jwt=jwt.substring(7);
-            System.out.println(jwt);
            try {
                SecretKey key= Keys.hmacShaKeyFor(JwtConstant.SECRET_KEY.getBytes());
 
@@ -59,7 +57,13 @@ public class JwtValidator extends OncePerRequestFilter {
 
            }
            catch (Exception e){
-            throw new BadCredentialsException("invalid token...from jwt validator");
+               // An expired or bad token must not break public pages (it used to
+               // throw, giving a 500). Protected routes get a 401, which is what
+               // makes the frontend refresh the token and retry.
+               if (request.getRequestURI().startsWith("/api/")) {
+                   response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                   return;
+               }
            }
         }
         filterChain.doFilter(request, response);

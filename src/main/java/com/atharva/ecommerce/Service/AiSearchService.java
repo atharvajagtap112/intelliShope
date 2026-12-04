@@ -48,18 +48,19 @@ public class AiSearchService {
                 .build();
     }
 
-    // Gemini first (retries are tuned in Config/GeminiConfig); if it fails for any
-    // reason (billing, quota, outage) and a Groq key is set, ask Groq instead.
+    // Groq first when a key is set (quick, and not tied to the Google billing
+    // account); Gemini if Groq fails or no Groq key is configured.
     public SearchFilters extractFilters(String query) {
         SearchFilters filters;
-        try {
+        if (groqApiKey.isBlank()) {
             filters = askGemini(query);
-        } catch (RuntimeException e) {
-            if (groqApiKey.isBlank()) {
-                throw e;
+        } else {
+            try {
+                filters = askGroq(query);
+            } catch (RuntimeException e) {
+                log.warn("Groq failed, falling back to Gemini: {}", e.getMessage());
+                filters = askGemini(query);
             }
-            log.warn("Gemini failed, falling back to Groq: {}", e.getMessage());
-            filters = askGroq(query);
         }
         return filters == null ? null : filters.normalized();
     }
