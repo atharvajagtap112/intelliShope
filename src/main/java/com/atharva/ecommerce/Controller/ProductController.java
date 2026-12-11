@@ -45,7 +45,7 @@ public class ProductController {
 
         if (color != null) {
             products = products.stream()
-                    .filter(p -> p.getColor().equalsIgnoreCase(color))
+                    .filter(p -> color.equalsIgnoreCase(p.getColor()))
                     .toList();
         }
 
